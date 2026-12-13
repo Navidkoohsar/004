@@ -1,0 +1,140 @@
+REPORT No.2 - PART 0: INDEPENDENT CHECK OF THE REPLICATION OF VARIANT A  (1H)
+Question: why did the offline replica match the app's exported QcA in only 82.3% of values (tolerance 0.011 ATR)?
+Facts (offline, all from the exported V292 files; 'replica' = my re-implementation of the C# walk-forward rule):
+  a) Values compared: 272752. Mismatch with tolerance 0.011: 17.7%. Bucket (BkA) disagreement: 0.2% (117 of 68,814)  -> group assignment is almost identical.
+  b) Exported Qc values have 2 decimals; AtrRatio/RangeRatio/Act* have 3 decimals. 97.4% of the events share their rounded AtrRatio with at least one other event, so rank positions and tercile edges are tie-sensitive at this rounding.
+  c) Among the mismatching values, 87.6% of the app's values are exactly 1 rank position away from the replica's nearest-rank element and 98.3% are within 2 positions; the app's value is not in the replica's group at all in about 1%. Typical case: one event more or fewer in a tercile group changes Q80 by one order statistic (tail gaps can be 0.05-0.6 ATR).
+  d) Perturbation test: adding random noise of +-0.0005 (= the CSV rounding) to AtrRatio, RangeRatio and Act in the REPLICA changes the replica itself in 16.7% of values (i.e. the same size as the observed app-vs-replica gap 17.7%). The noisy replica agrees with the app in 11.4-11.9% mismatches (different tie resolution).
+  e) Logic variants tested against the app's own values (1D; mismatch%): as implemented 12.2 | window entry one bar later 20.6 | one bar earlier 31.1 | tercile edge ceil 14.8 | edge floor+1 30.2 | strict '<' bucket rule 28.6 | recompute every 25 / 100 / every event 58.8 / 60.4 / 65.9 | window 1499 / 1501 12.2. Every change of the rule makes the match WORSE, so the implemented rule is the best description of the app's behaviour.
+Split of the gap: it is NOT possible to separate 'rounding' from 'logic' exactly with 3-decimal inputs. What is shown: (1) rounding-size noise alone reproduces a gap of the same size, (2) no alternative logic explains it better. This is strong evidence for rounding/tie sensitivity but not a proof of identical logic.
+What closes the question: v293 exports AtrRatio, RangeRatio, Act* and Qc* with 6 decimals and also variant B. With unrounded inputs the replica must match the app to ~100% (apart from 1-2 events on exact ties); if it does not, the difference is logic and will be reported with concrete rows. Until you run v293 and send the export, results for B in the offline sections are marked indicative; variant A and the baseline columns are the app's own values.
+Real examples (event#, time, horizon, quantile, APP value, OFFLINE value, group(-1=all), n in group): see list below.
+
+Examples (event#, time, horizon, quantile, app value, offline value, bucket(-1=all), n in bucket, nearest-rank index, rank offset):
+   303 2012-05-23 03:00:00 48 Q50Dn 2.31 2.243 2 86 42 1
+   377 2012-07-02 04:00:00 48 Q80Dn 4.85 4.824 2 120 95 1
+   370 2012-06-27 16:00:00 6 Q80Dn 4.07 4.054 0 120 95 1
+   283 2012-05-16 05:00:00 48 Q50Up 2.68 2.663 2 86 42 1
+   355 2012-06-14 16:00:00 3 Q50Up 1.1 1.002 0 120 59 1
+   379 2012-07-02 10:00:00 6 Q50Up 1.21 1.256 1 117 58 1
+   364 2012-06-25 01:00:00 48 Q80Dn 8.99 8.397 1 103 82 1
+   380 2012-07-02 11:00:00 48 Q50Dn 3.92 4.018 1 123 61 1
+
+==============================================================
+
+﻿SUPPLEMENTARY STAGE-3 REPORT No.2  1H  (offline, from the exported V292 *_forecast_samples.csv + OHLC; no model value is estimated or synthetic)
+Events 11469, points 45010. Time blocks for bootstrap: 30 days (182 blocks), 2000 resamples. DE = design effect, effective n = n/DE.
+Nothing in Stage 1, Stage 2, baseline, S9, liquidity detection or StopCover was changed. Variants A and B stay independent; no variant is selected.
+
+1) TIMELINE CHECK OF THE EVALUATION DEFINITION (found while investigating BE)
+   CreatedAt is the OPEN time of the break candle (= candle t+1). The reference candle t is the candle BEFORE it: Ref=Close[t], DistATR=|Price-Close[t]|/ATR[t], forecast window = candles t+1 ... t+h. So the first candle of every window is the break candle itself, from which the levels were derived.
+   BE price == Close of the break candle (t+1): 7408 of 7408 BE points (100.0%). BE is the ENTRY price.
+   Share of points whose price lies inside the range of the break candle (t+1) / touched at bar 1 of the window:
+      SL   n= 15097  price inside break-candle range   9.5%   touched at bar 1   9.8%
+      TP1  n= 15097  price inside break-candle range   0.4%   touched at bar 1   0.4%
+      BE   n=  7408  price inside break-candle range 100.0%   touched at bar 1 100.0%
+      TP2  n=  7408  price inside break-candle range   0.0%   touched at bar 1   0.0%
+   => BE 'touched in horizon' is 100% by construction (the entry price is the close of the very first candle of the window). It cannot measure forecasting skill.
+
+1b) SAMPLE COMPOSITION DEPENDS ON THE FUTURE OUTCOME: BE and TP2 points are created only after TP1 is touched, but are stamped with the trade's BreakTime. Trades therefore have 2 points (SL,TP1: TP1 never touched) or 4 points (SL,TP1,BE,TP2: TP1 was touched).
+      trade shape   type    n   touched-in-horizon%
+      2-point trade  SL     7683    66.3
+      2-point trade  TP1    7675    33.4
+      4-point trade  BE     7406   100.0
+      4-point trade  SL     7410    15.5
+      4-point trade  TP1    7410    95.6
+      4-point trade  TP2    7399    65.7
+   Reading: having a BE/TP2 row means TP1 was hit (TP1 touched in ~96-98% of 4-point trades vs ~33% in 2-point trades). A model cannot know this at the break, so BE/TP2 rows (and any metric mixing the two shapes by type) are outcome-selected. TP2's under-confidence (+6.9 / +7.3 pp) is the expected signature of this selection.
+
+2) BE ANALYSED SEPARATELY
+   n=7408; observed touched = 100.00% (bar-1 touch in 100.0%)
+   Distance Ref->BE as measured by the app (percentiles 5/25/50/75/95): ATR  0.24 / 0.61 / 1.07 / 1.81 / 4.06   | price units  0.86 / 2.34 / 4.44 / 8.80 / 25.95
+   Median ATR (price units) of BE rows: 3.98.  The TRUE distance from the entry candle close to BE is exactly 0.
+   Share of BE points with measured distance below a cost threshold (spread/commission not available in the data - choose the threshold that matches your broker):
+      distance <=  0.2 price units:   0.3%
+      distance <=  0.5 price units:   1.8%
+      distance <=  1.0 price units:   6.5%
+      distance <=  2.0 price units:  20.3%
+      distance <=  5.0 price units:  54.4%
+   BE observed rate by measured distance (proximity test): if the 100% were due to nearness it would fall with distance
+      dist 0-0.25 ATR  n=  420  predicted  99.1%  observed  100.0%
+      dist 0.25-0.5 ATR  n=  954  predicted  98.4%  observed  100.0%
+      dist 0.5-1 ATR  n= 2089  predicted  98.1%  observed  100.0%
+      dist 1-2 ATR  n= 2384  predicted  98.6%  observed  100.0%
+      dist 2-4 ATR  n= 1181  predicted  98.9%  observed  100.0%
+      dist 4-inf ATR  n=  380  predicted  96.1%  observed  100.0%
+   Result: observed = 100% at every distance, so the hit is NOT caused by proximity and NOT by model information; it is mechanical. The predicted probability on BE rows (mean 98.4%) can never be 'right' or 'wrong' in a meaningful way.
+   Conclusion for the evaluation: BE must be excluded from every skill, calibration, Brier and ECE number. The sections below report SL, TP1, 'SL+TP1 (causal: exist for every trade at creation)', and TP2/ALL WITHOUT BE only as flagged outcome-selected rows (TP2 exists only after TP1 was touched).
+
+3) CALIBRATION, BRIER, ECE  (BE reported on its own line and EXCLUDED from 'ALL WITHOUT BE')
+   type            n   pred%   obs%   gap [95% block CI]        Brier  climatology  skill   ECE   DE    n_eff
+   SL              15095   42.1   41.4   -0.7 [ -1.6, +0.2]   0.2357  0.2426  +0.028   3.2   1.3    11213
+   TP1             15087   64.1   64.0   -0.1 [ -1.1, +0.8]   0.2314  0.2305  -0.004   5.3   1.6     9282
+   TP2              7401   58.8   65.7   +6.9 [ +5.3, +8.5]   0.2211  0.2253  +0.019   8.3   2.4     3109
+   SL+TP1 (causal) 30182   53.1   52.7   -0.4 [ -1.0, +0.2]   0.2335  0.2493  +0.063   3.2   1.3    23104
+   ALL WITHOUT BE  37583   54.2   55.2   +1.0 [ +0.4, +1.7]   0.2311  0.2473  +0.065   3.6   1.8    21369
+   BE (mechanical)  7408   98.4  100.0   +1.6 [ +1.3, +2.2]   0.0019  0.0000  +nan   1.6  23.1      321
+   (CI of the gap is the block-bootstrap interval of the observed rate minus the mean prediction.)
+   Per probability bin, WITHOUT BE:
+      bin 0-50%  n= 15429  pred  35.9  obs  40.7  gap  +4.9 [ +3.8, +6.0]
+      bin 50-60%  n=  6515  pred  55.1  obs  56.9  gap  +1.8 [ +0.3, +3.3]
+      bin 60-70%  n=  6995  pred  65.0  obs  64.3  gap  -0.7 [ -2.0, +0.6]
+      bin 70-80%  n=  6005  pred  74.6  obs  72.0  gap  -2.6 [ -4.2, -1.1]
+      bin 80-90%  n=  2476  pred  83.6  obs  73.1  gap -10.6 [-12.9, -8.3]
+      bin 90-100%  n=   163  pred  91.6  obs  81.6  gap -10.0 [-19.2, -2.3]
+
+4) HOW MUCH DOES THE TIMELINE MATTER?  Labels recomputed with the causal reference of the break candle: Ref'=Close[t+1], window t+2 ... t+1+h (same horizon h as the point's chosen horizon, same level price). Model probabilities are the app's, UNCHANGED (computed from Close[t]), so this is a measurement of label contamination, not a re-evaluation of the model.
+   type   n   touched orig%  touched corrected%  labels changed%   side flipped%  | touched inside the break candle itself%
+   SL    15094     41.4            36.4               8.6              6.4       |    9.5
+   TP1   15081     63.9            64.0               0.3              0.0       |    0.4
+   TP2    7395     65.7            65.8               0.1              0.0       |    0.0
+   Reading: for SL/TP1/TP2 the shift changes the observed rates and a share of individual labels; for BE the corrected distance is 0. The size of the effect on the model's probabilities can only be measured by re-running the walk-forward with the corrected Ref (a Stage-1 definition change: NOT done, awaiting your decision).
+
+5a) WHY THE APP'S ORDER TEST LOOKED GOOD (same construction as the app's section 11: all level types allowed). Accuracy of the Nearest rule by the TYPES of the nearest level above / below:
+      type above / type below      n  (share)   Nearest accuracy   'upper level touched first'
+      BE   / SL            2757  (27.5%)     70.9%             100.0%
+      SL   / BE            2507  (25.0%)     69.6%               0.0%
+      TP1  / SL            2236  (22.3%)    100.0%               0.0%
+      SL   / TP1           2121  (21.2%)    100.0%             100.0%
+      SL   / SL             400  ( 4.0%)     73.0%              47.0%
+   Reading: pairs containing BE are decided by construction (BE touched at bar 1). Pairs TP1/SL come only from 2-point trades (trades whose TP1 was never touched), so SL is first in 100% of them: the SAMPLE COMPOSITION reveals the outcome (section 1b). The 83%/76% accuracy of the app's section 11 is therefore not evidence of skill.
+
+5b) THREE-WAY COMPARISON on identical pairs (candidate levels = SL and TP1 only: they exist for EVERY trade at creation time; BE and TP2 are excluded because their existence depends on the future (section 1b); n=9185; walk-forward: expanding training window, 5 consecutive out-of-time test folds after the first 40%)
+   pooled out-of-sample n=5511
+   method                        accuracy% [95% block CI]       log-loss   Brier    Brier skill vs constant   log-loss gain vs constant
+   Nearest-Level (hard rule)      53.13 [ 51.50, 54.86]       (hard rule: no probability)   n/a      n/a                       n/a
+   Distance-only model            53.06 [ 51.50, 54.65]       0.6858     0.2465   +0.015                    +0.0079
+   FcP24 model                    53.02 [ 51.36, 54.61]       0.6871     0.2471   +0.013                    +0.0066
+   Constant prior (reference)     49.05 [ 46.87, 51.24]       0.6937     0.2503   +0.000                    +0.0000
+   Paired differences (out-of-sample, block bootstrap):
+      accuracy: FcP24 model - Nearest (pp)                   -0.109 [  -0.355,  +0.160] p=0.432
+      accuracy: Distance model - Nearest (pp)                -0.073 [  -0.296,  +0.180] p=0.600
+      accuracy: FcP24 model - Distance model (pp)            -0.036 [  -0.186,  +0.115] p=0.760
+      log-loss: FcP24 - Distance (negative = FcP24 better)   +0.001 [  +0.001,  +0.002] p=0.001
+      Brier: FcP24 - Distance (negative = FcP24 better)      +0.001 [  +0.000,  +0.001] p=0.001
+   Per fold (accuracy% Nearest / Distance / FcP24; log-loss Distance / FcP24; n):
+      fold 1  n= 1102  acc  52.1 /  52.0 /  51.8   logloss 0.6904 / 0.6911
+      fold 2  n= 1102  acc  56.9 /  57.0 /  56.7   logloss 0.6796 / 0.6817
+      fold 3  n= 1103  acc  53.8 /  53.3 /  53.5   logloss 0.6843 / 0.6861
+      fold 4  n= 1102  acc  50.4 /  50.4 /  50.5   logloss 0.6894 / 0.6899
+      fold 5  n= 1102  acc  52.5 /  52.6 /  52.6   logloss 0.6855 / 0.6869
+
+6) TEMPORAL STABILITY OF BASELINE / A / B  (6 consecutive periods with equal numbers of events, in time order; only events where baseline, A and B all exist). Observation unit = (event, horizon, side) with a completed horizon.
+   A = values exported by the app. B = offline replica (not in the CSV yet; see replication section of the report) - treat B numbers as indicative.
+   period (dates)            n_obs  events  DE   n_eff |  Cov50 base/A/B (%)      Cov80 base/A/B (%)    | pinball loss change vs base: A / B   | Cov80 95% CI (A)
+   1 2012-03..2015-02   22700   1895  10.8   2099 | 44.8/48.9/49.8     73.1/78.6/79.1      |  -3.8% /  -1.8%          | [76.8,80.3]
+   2 2015-02..2017-12   22740   1895   7.4   3077 | 44.6/50.0/50.1     74.5/80.1/80.4      |  -4.0% /  -1.1%          | [78.7,81.4]
+   3 2017-12..2020-05   22740   1895   9.3   2450 | 45.3/50.9/50.3     74.6/79.8/79.7      |  -3.1% /  -1.5%          | [78.2,81.4]
+   4 2020-05..2022-09   22740   1895  14.5   1574 | 44.5/49.3/49.4     74.5/80.3/80.6      |  -2.9% /  -1.2%          | [78.3,82.3]
+   5 2022-09..2025-01   22728   1894   8.3   2754 | 45.0/50.3/50.3     74.0/79.4/79.6      |  -4.2% /  -1.5%          | [77.9,80.9]
+   6 2025-01..2026-12   22648   1894  11.1   2043 | 45.7/50.7/50.6     74.6/80.1/80.6      |  -0.9% /  -0.7%          | [78.4,81.8]
+   Spread across periods (max-min, pct points): Cov50 base 1.2 / A 2.0 / B 1.3;  Cov80 base 1.5 / A 1.7 / B 1.4   (nominal 50 / 80)
+   Pinball loss improved vs baseline in 6/6 periods (A) and 6/6 periods (B).
+
+   Direction accuracy per period on the identical sample (predicted side = larger Q50; actual = larger realised excursion; ties removed from all variants at once), horizon 24 and all horizons pooled:
+   period 1: h24: n=1836 base 50.7 A 48.2 B 50.3  |  all: n=8906 base 50.8 A 49.5 B 51.3
+   period 2: h24: n=1883 base 51.5 A 48.9 B 48.4  |  all: n=9304 base 51.2 A 49.5 B 49.1
+   period 3: h24: n=1838 base 49.4 A 46.8 B 50.1  |  all: n=10459 base 47.9 A 48.9 B 50.5
+   period 4: h24: n=1876 base 50.4 A 50.6 B 51.5  |  all: n=9405 base 50.1 A 49.8 B 50.8
+   period 5: h24: n=1864 base 45.2 A 51.3 B 49.9  |  all: n=8146 base 46.1 A 50.6 B 50.4
+   period 6: h24: n=1708 base 49.1 A 50.1 B 51.3  |  all: n=8711 base 50.2 A 51.1 B 51.8
